@@ -199,7 +199,48 @@ ConcurrentAsyncTask.execute(new SomeAsyncTask());
 
 ```java
 
+public abstract class BackgroundThread extends Thread {
+	Handler backgroundHandler, uiHandler;
+	String... params;
+	String result;
 
+	@Override
+	public void run() {
+		Looper.prepare();
+		backgroundHandler = new Handler();
+		uiHandler = new Handler(Looper.getMainLooper());
+		uiHandler.post(new Runnable() {
+			@Override
+			public void run() { onPreExecute(); }
+		});
+		backgroundHandler.post(new Runnable() {
+			@Override
+			public void run() { 
+				doInBackground(params);
+				uiHandler.post(new Runnable() {
+					@Override
+					public void run() { 
+						onPostExecute(result);
+						onCancelled();
+					}
+				});
+			}
+		});
+        Looper.loop();
+    }
+
+    protected abstract void onPreExecute() {}
+     
+    protected abstract String doInBackground(String... params) {
+    	this.params = params;
+    }
+     
+    protected abstract void onPostExecute(String result) {}
+     
+    protected abstract void onCancelled() {
+        backgroundHandler.getLooper().quit();
+    }
+}
 ```
 
 #4. NEXTGRAM 품질 개선
@@ -800,5 +841,4 @@ UI Thread의 경우 Main Thread인 만큼 Looper도 특이한데, `private stati
 ####4.5. Handler
 
 Source Code : [platform_frameworks_base/core/java/android/os/Handler.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Handler.java)
-
 
