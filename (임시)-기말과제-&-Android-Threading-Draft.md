@@ -790,9 +790,11 @@ public static void loop() {
 
 `Looper`는 말 그대로 `for(;;)`를 통해 무한 루프를 돌며 다음 `Message`를 `msg.target.dispatchMessage(msg)`한다. 이 때 `Message msg = queue.next()`을 통해 `MessageQueue`에서 `Message`를 가져오는데, dispatch barrier를 통과한 `Message`가 없다면 이 부분에서 blocking이 일어나 기다리게 된다.
 
-Looper를 제거하는 것은 간단한데, `quit()`를 호출하면 dispatch barrier를 통과한 `Message`를 포함, `MessageQueue`의 모든 pending 메시지를 삭제한다. API level 18부터 추가된 `quitSafely()`를 하면 dispatch barrier를 통과하지 못한 메시지만 삭제된다. `Looper`를 제거한다고 thread가 제거되는 것은 아니다. 그러나 `Looper.loop()`를 통해 실행되던 무한루프가 멈춤으로서 그 스레드에서 더 이상의 작업이 없으면 자연스럽게 제거될 것이다. 주의해야 할 것은 `quit()`한 후 다시 `Looper.prepare()`를 할 경우 `RuntimeException`이 발생하고, `Looper.loop()`를 할 경우 메시지가 dispatch되지 않아 thread가 block되게 된다.
+Looper를 제거하는 것은 간단한데, `quit()` 메서드를 호출하면 dispatch barrier를 통과한 `Message`를 포함, `MessageQueue`의 모든 pending 메시지를 삭제한다. 이 때 `quit()` 대신 API level 18부터 추가된 `quitSafely()` 메서드를 이용하면 dispatch barrier를 통과하지 못한 메시지만 삭제할 수 있다. `Looper`를 제거한다고 thread가 제거되는 것은 아니다. 그러나 `Looper.loop()`를 통해 실행되던 무한루프가 멈춤으로서 그 스레드에서 더 이상의 작업이 없으면 자연스럽게 제거될 것이다. 주의해야 할 것은 `quit()`한 후 다시 `Looper.prepare()`를 할 경우 `RuntimeException`이 발생하고, `Looper.loop()`를 할 경우 메시지가 dispatch되지 않아 thread가 block되게 된다.
 
 UI Thread의 경우 Main Thread인 만큼 Looper도 특이한데, `private static Looper sMainLooper`에서 알 수 있듯 static한 Looper이다. 어디서든 `Looper.getMainLooper()`를 통해 접근할 수 있으며, 새로 `prepare()` 되거나 `quit()` 될 수 없다.
+
+
 
 
 ####4.5. Handler
