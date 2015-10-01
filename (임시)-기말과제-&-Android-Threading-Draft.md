@@ -618,6 +618,7 @@ class Setup {
 Producer는 `BlockingQueue.put()`을 하고, Consumer는 `BlockingQueue.take()`를 하는 것만으로 Thread Safe한 통신을 구현할 수 있다. 내부적으로 atomical하게 작동하도록 lock을 컨트롤 해 주기 때문이다.
 
 
+
 ###4. Thread Communication in Android
 
 지금까지 Java의 Thread Communication 방법들에 대해 알아보았다. 앞서 언급한 모든 방법은 Android에서도 같은 방법으로 사용할 수 있으나, 모두 UI 스레드를 block하는 상황 - Queue가 가득 차거나 하는 - 이 발생할 위험이 있다. UI Thread가 block되면 반응성이 저하되고 ANR이 발생 위험이 있으므로, 이 문제를 해결하기 위해서는 nonblocking한 consumer-producer pattern이 필요하다. Android platform에서는 자체적으로 message handling mechanism을 만들어 `android.os` 패키지에서 제공하고 있다.
@@ -629,6 +630,26 @@ Producer는 `BlockingQueue.put()`을 하고, Consumer는 `BlockingQueue.take()`�
 안드로이드에서 message handling은 `android.os.Looper`, `android.os.Handler`, `android.os.MessageQueue`, `android.os.Message` 네 가지를 이용해 이루어진다. `Looper`는 message dispatcher로서, 하나의 consumer thread에서 작동한다. `Handler`의 경우 consumer thread의 message processor이자, producer thread가 `Message`를 queue에 넣을 수 있도록 하는 interface 역할을 한다. `MessageQueue`는 크기제한이 없는 Linked List로서, `Looper`에서 dispatch된 `Message`들이 `Handler`를 통해 추가된다. `Message`란 말 그대로 임의의 데이터나 객체를 담는 객체로, consumer thread에서 실행될 것을 담아 보낼 수 있다.
 
 message handling이 이루어지는 과정은 크게 세 부분 - Insert, Retrieve, Dispatch - 으로 이루어진다. 먼저 producer thread가 consumer thread에 연결되어 있는 `Handler`에 `Message`를 insert한다. 한편, consumer thread에서 작동하는 `Looper`는 `MessageQueue`의 `Message`들을 순차적으로 Retrieve한다. Retrieve된 `Message`는 `Looper`에 의해 알맞은 `Handler`로 Dispatch되고, `Handler`에 의해 처리된다.
+
+각각의 클래스들에 대해 더 살펴보기 전에 `android.os.Looper`의 소스 코드에 주석으로 나와 있는 샘플 코드를 간단히 보고 넘어가자.
+
+```java
+class LooperThread extends Thread {
+    public Handler mHandler;
+
+    public void run() {
+        Looper.prepare();
+        
+        mHandler = new Handler() {
+            public void handleMessage(Message msg) {
+                // process incoming messages here
+            }
+        };
+
+        Looper.loop();
+    }
+}
+```
 
 ####4.2. MessageQueue
 
@@ -688,10 +709,94 @@ Source Code : [platform_frameworks_base/core/java/android/os/Message.java](https
 - Task 메시지를 만들 때 
     `Message.obtain(Handler h, Runnable task)` 
 
-이렇게 초기화된 메시지는 `MessageQueue`에 enqueue되고, consumer thread로 dispatch될 때까지 Pending 상태가 된다. `Looper`은 루프를 돌며 큐의 메시지들을 차례로 dispatch 시키는데, dispatch된 메시지들은 consumer thread에서 실행된다. 이후 `Message` 인스턴스는 Android Runtime에 의해 message pool로 반환되어 재사용된다.
+이렇게 초기화된 메시지는 `MessageQueue`에 enqueue되고, consumer thread로 dispatch될 때까지 Pending 상태가 된다. `Looper`는 루프를 돌며 큐의 메시지들을 차례로 dispatch 시키는데, dispatch된 메시지들은 consumer thread에서 실행된다. 이후 `Message` 인스턴스는 Android Runtime에 의해 message pool로 반환되어 재사용된다.
 
 ####4.4. Looper
 
 Source Code : [platform_frameworks_base/core/java/android/os/Looper.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Looper.java)
 
-`android.os.Looper` 클래스는 `MessageQueue`의 `Message`들을 dispatch 시켜 알맞은 `Handler`로 연결해 준다.
+`android.os.Looper` 클래스는 `MessageQueue`의 `Message`들을 dispatch 시켜 알맞은 `Handler`로 연결해 준다. 한 스레드는 하나의 `Looper`만 가질 수 있고, UI thread는 기본적으로 `Looper`를 가지고 있다. `Looper`가 생성되고 준비되는 과정을 잠시 살펴보자.
+
+```java
+private Looper(boolean quitAllowed) {
+    mQueue = new MessageQueue(quitAllowed);
+    mThread = Thread.currentThread();
+}
+```
+
+```java
+static final ThreadLocal<Looper> sThreadLocal = new ThreadLocal<Looper>();
+
+private static void prepare(boolean quitAllowed) {
+    if (sThreadLocal.get() != null) {
+        throw new RuntimeException("Only one Looper may be created per thread");
+    }
+    sThreadLocal.set(new Looper(quitAllowed));
+}
+```
+
+보다시피 `prepare()`에서는 스레드 로컬 메모리에 `Looper`를 생성해 set한다. `Looper`는 생성될 때 새로운 `MessageQueue`를 생성하고, 생성자가 실행되고 있는 스레드를 저장한다. 위에서 소개한 간단한 예제에서처럼 별다른 코드 없이 간단하게 `LooperThread`를 만들 수 있게 static method로서 thread와 `Looper`를 연결시켜 준 것이다.
+
+이제, 핸들러에 대한 부분은 잠시 미뤄두고, `Looper.loop()` 메서드에 대해 살펴보자.
+
+```java
+public static void loop() {
+    final Looper me = myLooper();
+    if (me == null) {
+        throw new RuntimeException("No Looper; Looper.prepare() wasn't called on this thread.");
+    }
+    final MessageQueue queue = me.mQueue;
+
+    // Make sure the identity of this thread is that of the local process,
+    // and keep track of what that identity token actually is.
+    Binder.clearCallingIdentity();
+    final long ident = Binder.clearCallingIdentity();
+
+    for (;;) {
+        Message msg = queue.next(); // might block
+        if (msg == null) {
+            // No message indicates that the message queue is quitting.
+            return;
+        }
+
+        // This must be in a local variable, in case a UI event sets the logger
+        Printer logging = me.mLogging;
+        if (logging != null) {
+            logging.println(">>>>> Dispatching to " + msg.target + " " +
+                    msg.callback + ": " + msg.what);
+        }
+
+        msg.target.dispatchMessage(msg);
+
+        if (logging != null) {
+            logging.println("<<<<< Finished to " + msg.target + " " + msg.callback);
+        }
+
+        // Make sure that during the course of dispatching the
+        // identity of the thread wasn't corrupted.
+        final long newIdent = Binder.clearCallingIdentity();
+        if (ident != newIdent) {
+            Log.wtf(TAG, "Thread identity changed from 0x"
+                    + Long.toHexString(ident) + " to 0x"
+                    + Long.toHexString(newIdent) + " while dispatching to "
+                    + msg.target.getClass().getName() + " "
+                    + msg.callback + " what=" + msg.what);
+        }
+
+        msg.recycleUnchecked();
+    }
+}
+```
+
+`Looper`는 말 그대로 `for(;;)`를 통해 무한 루프를 돌며 다음 `Message`를 `msg.target.dispatchMessage(msg)`한다. 이 때 `Message msg = queue.next()`을 통해 `MessageQueue`에서 `Message`를 가져오는데, dispatch barrier를 통과한 `Message`가 없다면 이 부분에서 blocking이 일어나 기다리게 된다.
+
+Looper를 제거하는 것은 간단한데, `quit()`를 호출하면 dispatch barrier를 통과한 `Message`를 포함, `MessageQueue`의 모든 pending 메시지를 삭제한다. API level 18부터 추가된 `quitSafely()`를 하면 dispatch barrier를 통과하지 못한 메시지만 삭제된다. `Looper`를 제거한다고 thread가 제거되는 것은 아니다. 그러나 `Looper.loop()`를 통해 실행되던 무한루프가 멈춤으로서 그 스레드에서 더 이상의 작업이 없으면 자연스럽게 제거될 것이다. 주의해야 할 것은 `quit()`한 후 다시 `Looper.prepare()`를 할 경우 `RuntimeException`이 발생하고, `Looper.loop()`를 할 경우 메시지가 dispatch되지 않아 thread가 block되게 된다.
+
+UI Thread의 경우 Main Thread인 만큼 Looper도 특이한데, `private static Looper sMainLooper`에서 알 수 있듯 static한 Looper이다. 어디서든 `Looper.getMainLooper()`를 통해 접근할 수 있으며, 새로 `prepare()` 되거나 `quit()` 될 수 없다.
+
+
+####4.5. Handler
+
+Source Code : [platform_frameworks_base/core/java/android/os/Handler.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Handler.java)
+
+
