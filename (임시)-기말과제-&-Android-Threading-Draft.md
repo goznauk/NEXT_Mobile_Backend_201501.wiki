@@ -630,10 +630,10 @@ Producer는 `BlockingQueue.put()`을 하고, Consumer는 `BlockingQueue.take()`�
 
 message handling이 이루어지는 과정은 크게 세 부분 - Insert, Retrieve, Dispatch - 으로 이루어진다. 먼저 producer thread가 consumer thread에 연결되어 있는 `Handler`에 `Message`를 insert한다. 한편, consumer thread에서 작동하는 `Looper`는 `MessageQueue`의 `Message`들을 순차적으로 Retrieve한다. Retrieve된 `Message`는 `Looper`에 의해 알맞은 `Handler`로 Dispatch되고, `Handler`에 의해 처리된다.
 
-
 ####4.2. MessageQueue
 
-[platform_frameworks_base/core/java/android/os/MessageQueue.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/MessageQueue.java)
+Source Code : [platform_frameworks_base/core/java/android/os/MessageQueue.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/MessageQueue.java)
+
 `android.os.MessageQueue`에 정의된 메시지큐는 단방향 Linked List로 구현되어 있는데, Producer thread가 insert한 `Message`가 차례대로 dispatch되어 consumer thread에 전달된다. insert된 `Message`들은 timestamp에 따라 정렬되며 timestamp를 queue 첫 번째의 timestamp보다 작은 값을 주는 식으로 queue의 첫 번째로 새로운 `Message`를 삽입할 수 있다. `Message`의 timestamp가 현재 시간보다 미래라면 dispatch 하지 않고 기다리는데, Dispatch Barrier를 - 멤버 `mNextBarrierToken`를 이용해 구현됨 - 넘어온 `Message`가 없다면 consumer thread를 block하게 되고, 넘어온 것이 생기면 다시 실행된다. 이렇게 block되는 시간동안 `MessageQueue.IdleHandler`를 사용하면 다른 작업을 처리할 수 있는데, 만약 idle time 없이 어떤 작업들이 수행되는 consumer thread의 MessageQueue라면 `Looper.quit()`를 통해 스레드를 종료하고 메모리를 반환할 수 있다. 단, UI thread의 `Looper`는 정지시킬 수 없다. `IdleHandler`는 `boolean queueIdle()` 하나의 메서드만을 가지는 인터페이스인데, true를 반환할 경우 계속 `IdleHandler`를 active한 상태로 두고, false를 반환할 경우 지금 설정되어 있는 `IdleHandler`를 제거한다. 처음 스레드가 만들어졌을 때의 idle time을 건너뛰고 다음 idle time에 thread를 제거하는 Thread 내부 코드를 간단히 소개하고 넘어가겠다.
 
 ```java
@@ -665,7 +665,7 @@ public boolean queueIdle() {
 
 ####4.3. Message
 
-[platform_frameworks_base/core/java/android/os/Message.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Message.java)
+Source Code : [platform_frameworks_base/core/java/android/os/Message.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Message.java)
 
 `android.os.Message` 클래스는 container object로서, data item이나 task를 전달하는데 사용된다. `Message`의 파라미터로는 여러 가지가 있는데, 정리하면 다음과 같다.
 
@@ -680,11 +680,18 @@ public boolean queueIdle() {
 
 이 때 우리가 흔히 Task라고 부르는 `Runnable` 객체인 `callback`을 가지는 `Message`는 다른 모든 데이터를 가질 수 없다는 것에 주의하라. `MessageQueue`는 Task를 전달하는 `Message`와 data를 전달하는 `Message` 모두 가질 수 있다. 타입에 상관없이 모든 `Message`들은 순서대로 실행되는데, Task message는 `Handler.handleMessage(Message)`에서 아무 메시지도 받을 수 없다.
 
-`Message`의 lifecycle은 아주 간단한데, 먼저 producer thread에서 생성되고 초기화된다. 이 과정에서 생성자를 이용해 만들기도 하지만, 보통 Factory method들을 사용해 만든다. 각각 만드려는 메서드에 따라 빈 메시지를 만들 때 `Message.obtain()`, Data 메시지를 만들 때 `Message.obtain(Handler h, SomeData data)`, Task 메시지를 만들 때 `Message.obtain(Handler h, Runnable task)` 메서드를 사용한다. 이렇게 초기화된 메시지는 `MessageQueue`에 enqueue되고, consumer thread로 dispatch될 때까지 Pending 상태가 된다. `Looper`은 루프를 돌며 큐의 메시지들을 차례로 dispatch 시키는데, dispatch된 메시지들은 consumer thread에서 실행된다. 이후 `Message` 인스턴스는 Android Runtime에 의해 message pool로 반환되어 재사용된다.
+`Message`의 lifecycle은 아주 간단한데, 먼저 producer thread에서 생성되고 초기화된다. 이 과정에서 생성자를 이용해 만들기도 하지만, 보통 Factory method들을 사용해 만든다. 각각 만드려는 메서드에 따라 사용하는 메서드는 다음과 같다.
+- 빈 메시지를 만들 때 
+    `Message.obtain()`
+- Data 메시지를 만들 때 
+    `Message.obtain(Handler h, SomeData data)`
+- Task 메시지를 만들 때 
+    `Message.obtain(Handler h, Runnable task)` 
+
+이렇게 초기화된 메시지는 `MessageQueue`에 enqueue되고, consumer thread로 dispatch될 때까지 Pending 상태가 된다. `Looper`은 루프를 돌며 큐의 메시지들을 차례로 dispatch 시키는데, dispatch된 메시지들은 consumer thread에서 실행된다. 이후 `Message` 인스턴스는 Android Runtime에 의해 message pool로 반환되어 재사용된다.
 
 ####4.4. Looper
 
-[platform_frameworks_base/core/java/android/os/Looper.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Looper.java)
+Source Code : [platform_frameworks_base/core/java/android/os/Looper.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Looper.java)
 
-`android.os.Looper` 클래스는 `MessageQueue`의 `Message`들을 dispatch 시켜 알맞은 `Handler`로 연결해 준다. 
-
+`android.os.Looper` 클래스는 `MessageQueue`의 `Message`들을 dispatch 시켜 알맞은 `Handler`로 연결해 준다.
