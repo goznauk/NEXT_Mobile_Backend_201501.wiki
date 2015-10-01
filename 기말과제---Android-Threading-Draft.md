@@ -1,3 +1,4 @@
+#기말과제
 ---
 
 #1. Optimizing Downloads for Efficient Network Access 요약 정리
@@ -38,7 +39,13 @@ Android DDMS는 네트워크 사용량 모니터를 포함한다. 네트워크 �
 
 #2. Thread
 #2.1. Painless Threading 요약
+
+아래 글 참조
+
 #2.2. Thread Communication : AsyncTask vs HandlerThread
+
+아래 글 참조
+
 
 #3. AsyncTask & Handler
 #3.1. 운영체제별 AsyncTask의 차이
@@ -221,7 +228,8 @@ Messenger는 Handler를 이용한 방법으로, Messenger의 reference를 공유
 ---
 ---
 ---
-
+#Android Threading
+---
 >Contents
 >
 1. Android Threads   
