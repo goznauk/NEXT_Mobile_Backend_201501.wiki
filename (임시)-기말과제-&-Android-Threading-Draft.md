@@ -836,9 +836,65 @@ Looper를 제거하는 것은 간단한데, `quit()` 메서드를 호출하면 d
 UI Thread의 경우 Main Thread인 만큼 Looper도 특이한데, `private static Looper sMainLooper`에서 알 수 있듯 static한 Looper이다. 어디서든 `Looper.getMainLooper()`를 통해 접근할 수 있으며, 새로 `prepare()` 되거나 `quit()` 될 수 없다.
 
 
-
-
 ####4.5. Handler
 
 Source Code : [platform_frameworks_base/core/java/android/os/Handler.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Handler.java)
 
+앞서 `MessageQueue`, `Message`, `Looper`를 설명하면서 빠지지 않고 등장한 `android.os.Handler`는 Android Thread Communication에서 핵심적인 역할을 하는 클래스이다. `Handler`는 insertion과 processing 두 가지를 모두 담당하는데, 항상 특정 스레드와 연결되어 있어야 하고, 해당 스레드에는 메시지를 담을 수 있는 `MessageQueue`와 메시지를 전달해줄 Looper가 있어야 한다.
+`Handler`의 생성자를 호출하기 전 `Looper.prepare()` 메서드를 통해 `MessageQueue`와 `Looper`를 만들어 주지 않은 채 핸들러를 생성하려 하면 `RuntimeException`을 내며 에러가 난다. `Handler` 생성자들의 코드를 살펴보자.
+
+```java
+public Handler() { this(null, false); }
+public Handler(Callback callback) { this(callback, false); }
+public Handler(boolean async) { this(null, async); }
+
+public Handler(Callback callback, boolean async) {
+    if (FIND_POTENTIAL_LEAKS) {
+        final Class<? extends Handler> klass = getClass();
+        if ((klass.isAnonymousClass() || klass.isMemberClass() || klass.isLocalClass()) &&
+                (klass.getModifiers() & Modifier.STATIC) == 0) {
+            Log.w(TAG, "The following Handler class should be static or leaks might occur: " +
+                klass.getCanonicalName());
+        }
+    }
+
+    mLooper = Looper.myLooper();
+    if (mLooper == null) {
+        throw new RuntimeException(
+            "Can't create handler inside thread that has not called Looper.prepare()");
+    }
+    mQueue = mLooper.mQueue;
+    mCallback = callback;
+    mAsynchronous = async;
+}
+```
+
+`Looper`를 인자로 받는 생성자가 아닌 경우, 실행되고 있는 스레드의 루퍼를 가져온다. 만약 스레드에 루퍼가 생성되어 있지 않다면 `RuntimeException`을 띄우는 것을 볼 수 있다. 이러한 경우는 생성자 호출 전에 `Looper.prepare()`를 호출해야 한다.
+
+
+```java
+public Handler(Looper looper) { this(looper, null, false); }
+public Handler(Looper looper, Callback callback) { this(looper, callback, false); }
+
+public Handler(Looper looper, Callback callback, boolean async) {
+    mLooper = looper;
+    mQueue = looper.mQueue;
+    mCallback = callback;
+    mAsynchronous = async;
+}
+```
+
+`Looper`를 명시적으로 넘기는 경우 특정 `Looper`와 결합시킬 수 있다. 모든 생성자는 생성시에 `Looper`와 `Looper`가 갖고 있는 `MessageQueue`와 결합되므로 `Handler` 생성 전에 `Looper` 생성이 필요하다.
+
+`boolean async` 부분은 Message.setAsynchronous()를 하기 위해 `mAsynchronous`에 저장하는 파라미터로, 자세한 설명은 [공식 소스코드](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Message.java)의 주석을 인용한다.
+
+>Sets whether the message is asynchronous, meaning that it is not
+subject to {@link Looper} synchronization barriers.
+>
+Certain operations, such as view invalidation, may introduce synchronization barriers into the {@link Looper}'s message queue to prevent subsequent messages from being delivered until some condition is met. In the case of view invalidation, messages which are posted after a call to {@link android.view.View#invalidate} are suspended by means of a synchronization barrier until the next frame is ready to be drawn. The synchronization barrier ensures that the invalidation request is completely handled before resuming.
+>
+Asynchronous messages are exempt from synchronization barriers.  They typically represent interrupts, input events, and other signals that must be handled independently even while other work has been suspended.
+>
+Note that asynchronous messages may be delivered out of order with respect to synchronous messages although they are always delivered in order among themselves. If the relative order of these messages matters then they probably should not be asynchronous in the first place. Use with caution.
+
+하나의 스레드는 하나의 `Looper`와 `MessageQueue`만 가질 수 있다고 이야기했다. 하지만 `Handler`의 개수엔 제한이 없다. 한 스레드 위에 여러 개의 `Handler`가 존재하는 경우 모두 하나의 `Looper`와 상호작용하며, `MessageQueue`에 들어온 순서에 따라 순차적으로 실행된다.
