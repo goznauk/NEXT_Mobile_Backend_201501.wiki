@@ -295,13 +295,13 @@ Messenger는 Handler를 이용한 방법으로, Messenger의 reference를 공유
     4.3. Message
     4.4. Looper  
     4.5. Handler  
-
-5. HandlerThread 
-	5.1. Basis
+>
+5. HandlerThread  
+    5.1. Basis  
 >
 6. Asynctask  
-    6.1. Basis
-    6.2. Implementation
+    6.1. Basis  
+    6.2. Implementation  
 
 
 안드로이드 애플리케이션을 개발하다 보면 비동기 작업이나 UI 반응을 위해 스레드를 사용할 일이 많이 생긴다. 안드로이드에서는 멀티스레딩을 위해 몇 가지 방법을 제공하고 있으며, API 문서만 읽고도 손쉽게 적용할 수 있게 되어 있으나 자세하게 정리하고자 이 글을 작성하였다.
