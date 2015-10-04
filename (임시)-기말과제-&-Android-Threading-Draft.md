@@ -295,22 +295,14 @@ Messenger는 Handler를 이용한 방법으로, Messenger의 reference를 공유
     4.3. Message
     4.4. Looper  
     4.5. Handler  
-    4.6. HandlerThread  
->
-5. Asynctask  
-    5.1. Overall  
-    5.2. Usage  
-    5.3. Pitfalls  
->
-6. Executor
->
-7. IntentService
->
-8. Loader
->
-9. Select MultiThreading Method
 
----
+5. HandlerThread 
+	5.1. Basis
+>
+6. Asynctask  
+    6.1. Basis
+    6.2. Implementation
+
 
 안드로이드 애플리케이션을 개발하다 보면 비동기 작업이나 UI 반응을 위해 스레드를 사용할 일이 많이 생긴다. 안드로이드에서는 멀티스레딩을 위해 몇 가지 방법을 제공하고 있으며, API 문서만 읽고도 손쉽게 적용할 수 있게 되어 있으나 자세하게 정리하고자 이 글을 작성하였다.
 
@@ -340,7 +332,6 @@ Android에서는 UI Thread가 UI elements들의 이벤트들을 순차적으로 
 
 안드로이드의 스레드에 대해 더 살펴보기 전에, 기본적인 스레드에 대해 더 알아보자. 스레드란 프로세스 내에서 실행되는 흐름의 단위를 뜻하는 말로, 코드의 실행 흐름을 새로 만들 때 사용된다. 일반적으로 한 프로세스는 하나 이상의 스레드를 가지는데, 한 스레드 안에서 코드는 항상 순차적으로 실행된다.
 
-(예시 수정할 것)
 이해를 돕기 위해 라면을 끓이는 상황을 생각해 보자. 
 
 > 불을 켜고(Task A) 1초에 한 번씩 물이 끓는 지 보다 물이 끓으면(wait) 라면을 넣는다(Task B)는 코드를 한 스레드 안에서 실행하면 불을 켜고(Task A 실행) 가만히 서서 냄비를 바라보다(wait) 라면을 넣을 것이다(Task B 실행).
@@ -356,7 +347,7 @@ class CountTask implements Runnable {
     public void run() {
         count = 0;
         while(count<5) {
-            System.out.println(“Count: “ + count);
+            System.out.println("Count: " + count);
             count++;
         }
     }
@@ -546,7 +537,6 @@ pipedOutputStream.close();
 
 그렇다면 Android에서 이를 적용시키려면 어떻게 해야 할까? 간단한 예시로 액티비티를 실행하는 동안 어떤 이벤트가 발생하면 worker thread에서 처리하는 상황을 생각해 보자. `onCreate()`시에 위의 `PipedInputStream`과 `PipedOutputStream`을 생성 후 연결시켜 주고, worker thread에서 무한 루프를 돌며 `PipedInputStream`에 data가 있는지 계속 확인하도록 만든다. 이벤트 발생 시에 main thread에서 `PipedOutputStream`에 `write()`를 하도록 하면 Pipe가 비어 있지 않으므로 worker thread에서 data를 받아 처리하게 된다. 이 때 `onDestroy()`에서 stream들을 `close()`하고 worker thread를 `inturrupt()`해야 메모리 낭비가 생기지 않는다. 또한 pipe가 가득 차면 UI thread를 blocking 하게 되므로 buffer size를 충분하게 설정해야 한다.
 
-(sample code 추가할 것)
 
 
 ####3.2. Shared Memory
@@ -659,7 +649,6 @@ class Setup {
 Producer는 `BlockingQueue.put()`을 하고, Consumer는 `BlockingQueue.take()`를 하는 것만으로 Thread Safe한 통신을 구현할 수 있다. 내부적으로 atomical하게 작동하도록 lock을 컨트롤 해 주기 때문이다.
 
 
-
 ###4. Thread Communication in Android
 
 지금까지 Java의 Thread Communication 방법들에 대해 알아보았다. 앞서 언급한 모든 방법은 Android에서도 같은 방법으로 사용할 수 있으나, 모두 UI 스레드를 block하는 상황 - Queue가 가득 차거나 하는 - 이 발생할 위험이 있다. UI Thread가 block되면 반응성이 저하되고 ANR이 발생 위험이 있으므로, 이 문제를 해결하기 위해서는 nonblocking한 consumer-producer pattern이 필요하다. Android platform에서는 자체적으로 message handling mechanism을 만들어 `android.os` 패키지에서 제공하고 있다.
@@ -724,6 +713,8 @@ public boolean queueIdle() {
 
 ```
 
+(Remove, Add, Observe 등 Method 추가할 것)
+
 
 ####4.3. Message
 
@@ -767,6 +758,9 @@ private Looper(boolean quitAllowed) {
 
 ```java
 static final ThreadLocal<Looper> sThreadLocal = new ThreadLocal<Looper>();
+
+final MessageQueue mQueue;
+final Thread mThread;
 
 private static void prepare(boolean quitAllowed) {
     if (sThreadLocal.get() != null) {
@@ -886,6 +880,13 @@ public Handler(Looper looper, Callback callback, boolean async) {
 
 `Looper`를 명시적으로 넘기는 경우 특정 `Looper`와 결합시킬 수 있다. 모든 생성자는 생성시에 `Looper`와 `Looper`가 갖고 있는 `MessageQueue`와 결합되므로 `Handler` 생성 전에 `Looper` 생성이 필요하다.
 
+```java
+final MessageQueue mQueue;
+final Looper mLooper;
+```
+
+하나의 스레드는 하나의 `Looper`와 `MessageQueue`만 가질 수 있다고 이야기했다. 위의 `Looper`에서 멤버 선언 코드의 `final`을 주목하라. 하지만 `Handler`의 개수엔 제한이 없다. 한 스레드 위에 여러 개의 `Handler`가 존재하는 경우 모두 하나의 `Looper`와 상호작용하며, `MessageQueue`에 들어온 순서에 따라 순차적으로 실행된다. 그러나 `Handler` 역시 `MessageQueue`와 `Looper`는 `final`로 선언되어 있으며, Binding이 이루어진 후에는 다른 `Looper`에 결합될 수 없다.
+
 `boolean async` 부분은 Message.setAsynchronous()를 하기 위해 `mAsynchronous`에 저장하는 파라미터로, 자세한 설명은 [공식 소스코드](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/Message.java)의 주석을 인용한다.
 
 >Sets whether the message is asynchronous, meaning that it is not
@@ -897,4 +898,423 @@ Asynchronous messages are exempt from synchronization barriers.  They typically 
 >
 Note that asynchronous messages may be delivered out of order with respect to synchronous messages although they are always delivered in order among themselves. If the relative order of these messages matters then they probably should not be asynchronous in the first place. Use with caution.
 
-하나의 스레드는 하나의 `Looper`와 `MessageQueue`만 가질 수 있다고 이야기했다. 하지만 `Handler`의 개수엔 제한이 없다. 한 스레드 위에 여러 개의 `Handler`가 존재하는 경우 모두 하나의 `Looper`와 상호작용하며, `MessageQueue`에 들어온 순서에 따라 순차적으로 실행된다.
+
+`Handler`는 위에서 살펴본 `Message` 클래스의 메서드들에 대한 wrapper 메서드들을 가지고 있는데, `Message` 생성에 대한 메서드들을 먼저 살펴보자.
+
+```java
+public final Message obtainMessage() { return Message.obtain(this); }
+
+public final Message obtainMessage(int what) { return Message.obtain(this, what); }
+
+public final Message obtainMessage(int what, Object obj) { return Message.obtain(this, what, obj); }
+
+public final Message obtainMessage(int what, int arg1, int arg2) { return Message.obtain(this, what, arg1, arg2); }
+
+public final Message obtainMessage(int what, int arg1, int arg2, Object obj) { return Message.obtain(this, what, arg1, arg2, obj); }
+```
+
+이 wrapper 메서드들을 통해 `Message`들은 message pool로부터 `Handler`로 obtain되며, 이와 동시에 불러온 `Handler`와 결합된다. 하지만 이렇게 결합되었다고 해서 `MessageQueue`로 들어가는 것은 아니다. `Message`를 `MessageQueue`에 넣으려면 `send()` 메서드를 호출해야 한다. 자세한 API는 다음과 같다.
+
+```java
+boolean sendMessage(Message msg)
+boolean sendMessageAtFrontOfQueue(Message msg)
+boolean sendMessageAtTime(Message msg, long uptimeMillis)
+boolean sendMessageDelayed(Message msg, long delayMillis)
+```
+
+간단하게 integer data를 `MessageQueue`에 넣기 위해 빈 `Message`를 `obtain()`해서 `what` 부분에 넣어 보내는 메서드도 제공된다.
+
+```java
+boolean sendEmptyMessage(int what)
+boolean sendEmptyMessageAtTime(int what, long uptimeMillis) boolean sendEmptyMessageDelayed(int what, long delayMillis)
+```
+
+Task - `Runnable` - 를 간단하게 보낼 수 있는 메서드 역시 제공된다.
+
+```java
+boolean post(Runnable r)
+boolean postAtFrontOfQueue(Runnable r)
+boolean postAtTime(Runnable r, Object token, long uptimeMillis) boolean postAtTime(Runnable r, long uptimeMillis)
+boolean postDelayed(Runnable r, long delayMillis)
+```
+
+간단히 `post(Runnable r)`의 코드를 살펴보자.
+
+```java
+public final boolean post(Runnable r) { 
+    return sendMessageDelayed(getPostMessage(r), 0);
+}
+
+private static Message getPostMessage(Runnable r) {
+    Message m = Message.obtain();
+    m.callback = r;
+    return m;
+}
+```
+
+파라미터로 받은 `Runnable`은 새로운 `Message`의 `callback`에 저장되어 `enqueueMessage(queue, msg, uptimeMillis)` 메서드에 의해 메시지큐에 들어가게 된다.
+
+메서드 `postAtTime(Runnable r, Object token, long uptimeMillis)`의 `Object token`은 소스코드에도 구글 개발자 문서에도 명확한 설명이 없다. 코드상으로 보면 `Message.obj`에 token을 저장하는데, 메시지를 제거할 때 `token`을 가진 콜백만을 제거하는 데 사용되는 것으로 추정된다.
+
+`Handler`는 `Message` 제거에 대한 `MessageQueue` 메서드들의 wrapper 메서드도 가지고 있다. `Message`의 callback인 `Runnable`, `Object token`, `int what` 등을 가지고 `MessageQueue.removeMessages()`를 호출하는 것이다. `Message` 제거에 대한 API는 다음과 같다.
+
+```java
+removeCallbacks(Runnable r)
+removeCallbacks(Runnable r, Object token)
+removeMessages(int what)
+removeMessages(int what, Object object)
+removeCallbacksAndMessages(Object token)
+```
+
+`MessageQueue`에 들어간 `Message`는 `Looper`에 의해 Consumer thread로 dispatch 되는데, 이 부분의 코드를 보자.
+
+```java
+public void dispatchMessage(Message msg) {
+    if (msg.callback != null) {
+        handleCallback(msg);
+    } else {
+        if (mCallback != null) {
+            if (mCallback.handleMessage(msg)) {
+                return;
+            }
+        }
+        handleMessage(msg);
+    }
+}
+
+private static void handleCallback(Message message) {
+    message.callback.run();
+}
+
+public interface Callback {
+    public boolean handleMessage(Message msg);
+}
+    
+public void handleMessage(Message msg) { }
+```
+
+`dispatchMessage(Message msg)`는 `Looper`의 루프에서 자동으로 실행되는 - 위의 `Looper.loop()` 코드 중 `msg.target.dispatchMessage(msg)` 부분을 참고하라 - 메서드로서, 처리하는 `Message`의 `callback`의 존재 여부 - Task Message인지, Data Message인지 여부 - 에 따라 실행하는 방법이 다르다. Task Message의 경우 `handleCallback(msg)`을 실행하는데, 최종적으로 `msg.callback.run()`을 실행한다. `callback`만 가지는 `Message`를 `MessageQueue`에 넣어주기만 하면 들어간 순서에 따라 `callback`이 실행되는 것이다. 앞서 `callback`을 가지는 `Message`는 다른 data값을 가질 수 없다고 했는데, 더 정확하게는 `callback`을 가지고 있는 경우 data를 처리하는 코드를 건너 뛰어 data가 있더라도 사용할 방법이 없는 것이다.
+
+Data Message의 경우 `mCallback`이 있다면 `Handler.mCallback.handleMessage(msg)`를 실행, 없다면 건너뛰고 최종적으로 `Handler.handleMessage(msg)`를 호출한다. 이 때 `mCallback.handleMessage(msg)`의 반환값이 `true`일 경우 `Handler.handleMessage(msg)`는 실행되지 않는다. 즉, Data Message의 처리는 `Handler.handleMessage(msg)`를 오버라이딩하는 것과 `Callback` 인터페이스 - `Callback.handleMessage(msg)` - 를 구현한 것을 `Handler.mCallback`에 넣는 두 가지 방법이 있다. 이에 대한 예시를 살펴보자.
+
+- `Handler.handleMessage(Message msg)` 사용
+```java
+class LooperThread extends Thread {
+    public Handler mHandler;
+
+    public void run() {
+        Looper.prepare();
+        
+        mHandler = new Handler() {
+            public void handleMessage(Message msg) {
+                // process incoming messages here
+            }
+        };
+
+        Looper.loop();
+    }
+}
+```
+
+- `Handler.Callback.handleMessage(Message msg)` 사용
+```java
+public class HandleMessageActivity extends Activity implements Handler.Callback {
+    Handler mUIHandler;
+    
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        mUiHandler = new Handler(this);
+    }
+    
+    @Override
+    public boolean handleMessage(Message message) {
+        // process incoming messages here
+        return true;
+    }
+}
+```
+
+두 가지 방법을 동시에 사용할 경우 주의해야 할 것은 `Callback.handleMessage()`가 먼저 실행된다는 것이다. 또한 이 메서드의 반환값에 따라 - `true`일 경우 - `Handler.handleMessage()`는 실행되지 않는다는 것에 유의해야 한다.
+
+
+
+
+###5. HandlerThread
+
+Source Code : [platform_frameworks_base/core/java/android/os/HandlerThread.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/HandlerThread.java)
+
+앞서 `Handler`를 이용한 Android Message Passing Mechansim에 대해 이야기했다. `android.os.HandlerThread`는 `Handler`를 조금 더 간편하게 사용할 수 있도록 해 주는 클래스이며, 일반적인 `Thread`와 같은 방식으로 사용하면 내부적으로 `Looper`와 `MessageQueue`를 세팅해 주는 것이다.
+
+####5.1. Basis
+
+안드로이드 core 개발자들은 주석에서 `HandlerThread`를 *Handy class for starting a new thread that has a looper.*이라 소개하고 있다. 말 그대로 `HandlerThread`는 `Looper`에 대해 생각할 필요 없이 `Handler`를 사용할 수 있게 해주는 클래스라고 보면 된다. 간단하게 사용하는 방법을 소개한다.
+
+```java
+HandlerThread handlerThread = new HandlerThread("HandlerThread"); handlerThread.start();
+
+mHandler = new Handler(handlerThread.getLooper()) { 
+    @Override
+    public void handleMessage(Message msg) {
+        super.handleMessage(msg);
+        // Process incoming messages here
+    }
+};
+```
+
+`HandlerThread`를 생성한 후, `HandlerThread`의 `Looper`를 인자로 넘겨 새로운 `Handler`를 만들면 된다. 앞서 `Handler`의 생성자 설명 부분을 상기하라. `Handler`는 생성 시 `Looper`를 명시적으로 받으면 `Looper`를 가지고 있는 `Thread`에 연결된다.
+
+`HandlerThread`의 소스코드를 보면 정말 간단하게 구현되어 있다는 것을 알 수 있다. 앞서 소개한 `LooperThread`예제와 `HandlerThread`의 구현 코드를 비교해 보자.
+
+- `LooperThread`
+```java
+class LooperThread extends Thread {
+    public Handler mHandler;
+
+    public void run() {
+        Looper.prepare();
+        
+        mHandler = new Handler() {
+            public void handleMessage(Message msg) {
+                // process incoming messages here
+            }
+        };
+
+        Looper.loop();
+    }
+}
+```
+
+- `HandlerThread`
+```java
+public class HandlerThread extends Thread {
+    Looper mLooper;
+    
+    ...
+
+    @Override
+    public void run() {
+        mTid = Process.myTid();
+        Looper.prepare();
+        synchronized (this) {
+            mLooper = Looper.myLooper();
+            notifyAll();
+        }
+        Process.setThreadPriority(mPriority);
+        onLooperPrepared();
+        Looper.loop();
+        mTid = -1;
+    }
+    
+    ...
+    
+}
+```
+
+한 눈에 보기에도 비슷하다. `run()` 메서드가 실행될 때 `Looper.prepare()`와 `Looper.loop()`를 호출한다. 위 예제에서 `prepare()`와 `loop()` 사이에 코드를 넣었던 것처럼 오버라이딩을 통해 custom code를 넣을 수 있도록 `protected void onLooperPrepared() { }`이라는 빈 메서드도 제공된다.위 예제처럼 `Thread` 내부에서 `Handler`를 세팅하는 예시를 보자.
+
+```java
+class CustomHandlerThread extends HandlerThread {
+    public Handler mHandler;
+
+    @Override
+    protected void onLooperPrepared() {
+        super.onLooperPrepared();
+        
+        mHandler = new Handler() {
+            public void handleMessage(Message msg) {
+                // process incoming messages here
+            }
+        };
+    }
+}
+```
+
+
+
+
+
+###6. AsyncTask
+
+Source Code : [platform_frameworks_base/core/java/android/os/AsyncTask.java](https://github.com/android/platform_frameworks_base/blob/master/core/java/android/os/AsyncTask.java)
+
+`AsyncTask`는 안드로이드에서 가장 많이 쓰이는 비동기 처리 방식 중 하나로, 단어의 뜻 그대로 UI thread에서 하기 힘든 오래 걸리는 task들을 비동기적으로 처리하기 위해 만들어졌다. UI thread에서만 사용해야 하며, `Thread`나 `Handler` 등을 고려하지 않고 편하게 background task를 수행할 수 있도록 해 준다.
+
+####6.1. Basis
+
+`AsyncTask`의 소스 코드를 보면, `AsyncTask` 역시 `Handler`와 `Looper`를 사용한다. `InternalHandler`이라는 inner class의 소스 코드를 보자.
+
+```java
+private static class InternalHandler extends Handler {
+    public InternalHandler() {
+        super(Looper.getMainLooper());
+    }
+
+    @SuppressWarnings({"unchecked", "RawUseOfParameterizedType"})
+    @Override
+    public void handleMessage(Message msg) {
+        AsyncTaskResult<?> result = (AsyncTaskResult<?>) msg.obj;
+        switch (msg.what) {
+            case MESSAGE_POST_RESULT:
+                // There is only one result
+                result.mTask.finish(result.mData[0]);
+                break;
+            case MESSAGE_POST_PROGRESS:
+                result.mTask.onProgressUpdate(result.mData);
+                break;
+        }
+    }
+}
+```
+
+private로 선언된 `InternalHandler`은 오직 `AsyncTask` 내부에서만 접근 가능하며, Main Looper - UI Thread의 Looper - 와 결합하는 Handler이다. 하지만 `doInBackground()`라는 메서드를 통해 데이터를 주고받음으로서 `Handler` 관련 부분은 내부적으로만 작동하게 된다.
+
+`AsyncTask`는 `AsyncTask<Params, Progress, Result>`를 상속받아 이용하는데, 미리 정의된 `protected` 메서드들을 오버라이딩하여 사용한다. `AsyncTask`에서 재정의할 수 있는 모든 콜백 메서드들을 구현하면 다음과 같은 코드를 볼 수 있다.
+
+```java
+public class FullTask extends AsyncTask<Params, Progress, Result> {
+    @Override
+	protected void onPreExecute() { ... }
+	
+	@Override
+	protected Result doInBackground(Params... params) { ... }
+	
+	@Override
+	protected void onProgressUpdate(Progress... progress) { ... }
+	
+	@Override
+	protected void onPostExecute(Result result) { ... }
+	
+	@Override
+	protected void onCancelled(Result result) { ... } 
+}
+```
+
+이 중 `doInBackground()` 메서드는 `abstract`로 선언되어 필수적으로 구현해야 하며, 다른 메서드들은 필요에 따라 구현하면 된다. `AsyncTask<Params, Progress, Result>`에서 generic type의 경우, `Params`에는 background thread로 넘겨 줄 input data를, `Progress`에는 background thread에서 UI thread로 넘겨 줄 progress data를, `Result`에는 최종적으로 background thread에서 UI thread로 넘겨 줄 result data를 설정해 주면 된다. 이 때 generic type을 이용하지 않으려면 `void`를 넣어 unused라는 표시를 해 주어야 한다.
+
+[그림]
+
+위의 그림은 `FullTask`가 실행될 때 일어나는 일들을 시간 순으로 그린 것이다. 먼저 `AsyncTask.execute(Params)`가 호출되면 UI thread에서 `onPreExecute()`가 실행된다. 그 후 background thread에서 `doInBackground(Params)`가 실행되는데, 이 동안 `doInBackground(Params)` 내부에서 `publishProgress(Progress)`를 호출하면 UI thread에서는 `onProgressUpdate(Progress)`가 실행되어 UI를 업데이트 할 수 있다. `doInBackground(Params)` 메서드가 실행을 마치면 결과값을 파라미터로 넘겨 UI thread에서 `onPostExecute(Result)`가 실행되어 결과값을 반영할 수 있다. `AsyncTask`가 cancel된 경우, `onCancelled(Result)` 메서드가 대신 실행되어 결과를 처리하게 된다.
+
+참고 : `finish()` 메서드
+```java
+private void finish(Result result) {
+    if (isCancelled()) {
+        onCancelled(result);
+    } else {
+        onPostExecute(result);
+    }
+    mStatus = Status.FINISHED;
+}
+```
+
+`AsyncTask`는 소스 코드 주석에서 subclass를 만들어 사용하기를 강력히 권장하고 있으며, 사용 방법은 subclass를 만들고, 생성자를 통해 생성, `AsynTask.execute()` 메서드를 통해 실행하는 것이다. 주의할 점은 `AsyncTask` 클래스는 UI thread에 load 되어야 하며 - Jelly Bean 부터는 자동으로 해 준다 - 인스턴스 역시 UI 스레드에 생성되어야 한다. 또한 `execute()` 역시 UI 스레드에서 실행되어야 하고, 한 번만 실행될 수 있다.
+
+`execute(Params)`가 실행될 때, `Params`는 `AsyncTask`로 전달되고, `doInBackground(Params)` 메서드를 통해 Background thread로 전달된다. Background thread에서 처리된 데이터는 UI thread의 `Looper`와 결합되어 있는 `InternalHandler`로 보내지며, dispatch 과정을 거쳐 - 위 코드의 `handleMessage()` 부분을 보라 - UI thread에서 처리된다.
+
+```java
+public final boolean cancel(boolean mayInterruptIfRunning) {
+    mCancelled.set(true);
+    return mFuture.cancel(mayInterruptIfRunning);
+}
+```
+
+`AsyncTask`를 cancel하는 방법은은 두 가지가 있는데, interrupt를 하는 것과 하지 않는 것이다. `mayInterruptIfRunning`을 true로 하게 되면 `Thread.interrupt()`가 호출되어 `InterruptedException e`가 발생하고, `Thread.isInterrupted()` 플래그가 true가 된다. Interrupt가 일어나게 되면 blocking method call을 벗어나 바로 cancel 작업을 수행하게 된다. 반면, Interrupt를 하지 않을 경우 하던 작업을 계속하며 `mCancelled`만 `true`가 되는데, 내부에 루프가 있을 경우 - 예를 들면 사진 여러 장을 가져오는 등 - `isCancelled()` 값 검사를 통해 일정 작업 단위를 기준으로 cancel할 수 있다. 두 경우 모두 `doInBackground(Params)`에서 - `Result`가 `void`가 아니라면 - `Result`를 반환해 주어야 하며, `doInBackground(Params)` 실행 후 `onPostExecute(Result)` 대신 `onCancelled(Result)`가 호출된다.
+
+`AsyncTask`는 3개의 state를 가지는데, `PENDING`, `RUNNING`, `FINISHED`이다. `AsyncTask` 인스턴스가 만들어지면 `PENDING` state에 있다가 `execute()`가 실행되면 `RUNNING` state로 변하고, `onPostExecute()`나 `onCancelled()`가 실행을 마치면 `FINISHED` state가 된다. 한 번 `RUNNING` state로 진입한 `AsyncTask`는 다시 실행될 수 없으며, 새로운 인스턴스를 만들어 실행해야 한다. `AsyncTask`의 state는 간단히 `AsyncTask.getStatus()` 메서드로 확인할 수 있다.
+
+
+####6.2. Implementation
+
+간단해 보이는 `AsyncTask`이지만, 항상 `Context`의 lifecycle을 염두에 두고 잘 맞추어서 사용해야 한다. 구글이 권장하는 대로 `AsyncTask`를 `Activity`와 같은 view 안의 inner class로 선언되고 레퍼런스 될 경우, view가 없어지더라도 `AsyncTask`가 종료되지 않으면 view의 메모리가 반환되지 않고 남아 있는 문제가 생긴다. 이러한 문제를 해결하기 위해서 static inner class로 선언하는 방식이 많이 쓰인다. [이 스레드](http://stackoverflow.com/questions/3821423/background-task-progress-dialog-orientation-change-is-there-any-100-working/3821998#3821998)에서 자세히 설명하고 있다.
+또한 위에서 언급한 cancellation에 대해 policy를 정해 처리해 주어야 한다. 예시 코드를 소개하고 넘어가겠다.
+
+```java
+public class AsyncTaskActivity extends Activity {
+
+    private static final String[] URLs = { "url1", "url2", "url3", "url4" };
+
+    DownloadTask downloadTask;
+    
+    ProgressBar progressBar;
+    LinearLayout linearLayout
+    
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        
+        ... findViewByIds, etc ...
+        
+        downloadTask = new DownloadTask(this);
+        downloadTask.execute(URLs);
+    }
+    
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        downloadTask.setActivity(null);
+        downloadTask.cancel(true);
+    }
+    
+    public static class DownloadTask extends AsyncTask<String, String, Void> {
+        private AsyncTaskActivity mActivity;
+        private int count = 0;
+        
+        public DownloadTask(AsyncTaskActivity activity) {
+            mActivity = activity;
+        }
+        
+        public void setActivity(AsyncTaskActivity activity) {
+            mActivity = activity;
+        }
+        
+        @Override
+        protected void onPreExecute() {
+            super.onPreExecute();
+            mActivity.mProgressBar.setVisibility(View.VISIBLE);
+            mActivity.mProgressBar.setProgress(0);
+        }
+
+        @Override
+        protected Void doInBackground(String... urls) { 
+            for (String url : urls) {
+                if (!isCancelled()) {
+                    // Simulate Downloading
+                    Thread.sleep(300);
+                    String fileName = "FileNameBy"+url;
+                    publishProgress(fileName);
+                }
+            }
+        return null;
+        }
+        
+        @Override
+		protected void onProgressUpdate(String... fileNames) {
+			super.onProgressUpdate(fileNames);
+			if (mActivity != null) {
+				TextView tv = new TextView(mActivity); 
+				tv.setText(fileNames[count]);
+		    	mActivity.mProgressBar.setProgress(++count);
+				mActivity.linearLayout.addView(tv);
+			} 
+		}
+
+
+		@Override
+		protected void onPostExecute(Void aVoid) { 
+			super.onPostExecute(aVoid);
+			if (mActivity != null) {
+		        mActivity.mProgressBar.setVisibility(View.GONE);
+		    }
+		}
+
+		@Override
+		protected void onCancelled() { 
+			super.onCancelled();
+			if (mActivity != null) {
+		        mActivity.mProgressBar.setVisibility(View.GONE);
+		    }
+		}
+    }
+}
+```
